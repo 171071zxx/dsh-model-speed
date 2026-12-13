@@ -75,6 +75,19 @@ dsh-model-speed — 本机模型测速插件
       清空结果只删测速记录，不动组与模型；刷新强制重取 provider 目录
       （目录有 60 秒缓存，单个 provider 8 秒超时）。
 
+  · 导出 CSV
+      顶部「导出 CSV」把全部组、全部模型、全部结果导成一张表，存到手机下载目录。
+      带 UTF-8 BOM，Excel 直接打开中文不乱码。已从组里删掉的历史结果也会导出来。
+
+  · 定时自动测速
+      「测速参数」卡里打开开关，设间隔（1–1440 分钟），点保存。
+      到点会把所有组的模型跑一遍，结果自动落盘；卡片上显示上次 / 下次时间。
+      默认关闭。想立刻跑一轮：把 groups.json 里的 settings.auto.lastRunAt 改成 0。
+
+  · 排序 / 选最优
+      顶部「排序」下拉：默认 / 按速率 / 按首字 / 按时间。失败与未测的沉底。
+      顶部「本机最快」卡片：跨组按 tok/s 排前三，只算成功的结果。
+
 
 四、数据存在哪
 --------------
@@ -112,10 +125,11 @@ dsh-model-speed — 本机模型测速插件
 七、HTTP 面（同源限定）
 ----------------------
 
-  GET  /api/dsh-model-speed/state                组 + 结果 + 参数 + 目录
+  GET  /api/dsh-model-speed/state                组 + 结果 + 参数 + auto 状态 + 目录
   GET  /api/dsh-model-speed/providers?refresh=1  只取目录，可绕缓存
+  GET  /api/dsh-model-speed/export.csv           导出 CSV（attachment + BOM）
   POST /api/dsh-model-speed/groups               add / rename / collapse / remove / reorder
-  POST /api/dsh-model-speed/models               add / remove / settings / clear-results
+  POST /api/dsh-model-speed/models               add / remove / settings（含 auto）/ clear-results
   POST /api/dsh-model-speed/speed                单模型测速，NDJSON 流
   POST /api/dsh-model-speed/speed-group          整组测速，NDJSON 流
 
@@ -127,7 +141,7 @@ dsh-model-speed — 本机模型测速插件
 八、文件校验值
 --------------
 
-  lib/index.js     7c960353739602e81f05a7bb65218f52e2176b37c362e72c848954f614643bb1
-  lib/client.js    196a854f3da6cd0e5ee8d096198dc6185d81abc155b9966325d15f4caf5bef87
-  package.json     55bbcd256d43e4492397ddfb9f1e739ff65b46f0bb0dd464268ef89b08db244c
+  lib/index.js     dbdd3ea8fbaf49b02020d31a5aa9bf78ebdd3db16ac5c29014857d4da6965f5e
+  lib/client.js    ab6d379d6dbed8e6891e859d38b28090a6819193a611d0317f3f84b66beea2c6
+  package.json     d26c82d17e4e291b48eb1cb494ee58e87d86fbd642b385fe4385f14820bfce41
   cordis.patch.yml c549c7769d462ecc84eef90598b3d6fd1edfa281bc9453074bb40ab2c8f1846c

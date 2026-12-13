@@ -1,6 +1,6 @@
 {
   "name": "dsh-model-speed",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "本机模型测速 — 在 DSH 设置页按组管理本机模型，单个模型独立测速或整组一次跑完，并支持一键把某个 provider 的全部模型加成一组。",
   "type": "module",
   "main": "lib/index.js",

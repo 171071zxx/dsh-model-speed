@@ -14,6 +14,9 @@ import { join } from 'node:path'
 
 const home = mkdtempSync(join(tmpdir(), 'dsh-model-speed-test-'))
 process.env.DSH_HOME = home
+// Wake the scheduler fast so step 15 can observe a real automatic run instead
+// of waiting the production 20 s poll.
+process.env.DSH_MODEL_SPEED_AUTO_CHECK_MS = '150'
 
 const plugin = await import(new URL('../lib/index.js', import.meta.url).href)
 
@@ -54,11 +57,13 @@ const fakeLlm = {
   },
 }
 
+const effects = []
 const ctx = {
   logger: { warn: (...args) => console.error('[warn]', ...args) },
   effect: (fn) => {
     const dispose = fn()
-    return typeof dispose === 'function' ? dispose : () => {}
+    if (typeof dispose === 'function') effects.push(dispose)
+    return () => {}
   },
   webServer: { register: (route) => { routes.push(route); return () => {} } },
   llm: fakeLlm,
@@ -253,7 +258,82 @@ console.log('\n[12] corrupt store is quarantined, not overwritten')
   check('original kept aside', quarantined.length === 1, JSON.stringify(readdirSync(join(home, 'model-speed'))))
 }
 
+console.log('\n[13] CSV export')
+{
+  // Rebuild a roster and one measurement so the export has something to shape.
+  const add = await postJson('/api/dsh-model-speed/groups', {
+    action: 'add', provider: 'fake-a', name: '逗号,组"名', models: ['alpha-1', 'alpha-2'],
+  })
+  check('group added', add.status === 200, add.status)
+  await postNdjson('/api/dsh-model-speed/speed', { provider: 'fake-a', model: 'alpha-1' })
+  const response = await fetch(base + '/api/dsh-model-speed/export.csv')
+  // Read raw bytes: `response.text()` decodes UTF-8 and strips a leading BOM,
+  // so it can never prove the BOM is there. Only the bytes can.
+  const raw = Buffer.from(await response.arrayBuffer())
+  const text = raw.toString('utf8').replace(/^\ufeff/, '')
+  check('200', response.status === 200, response.status)
+  check('csv content type', String(response.headers.get('content-type')).includes('text/csv'))
+  check('attachment header', String(response.headers.get('content-disposition') ?? '').includes('attachment'))
+  check('utf-8 BOM', raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf, raw.subarray(0, 3).toString('hex'))
+  const lines = text.replace(/^\ufeff/, '').split('\r\n').filter((line) => line !== '')
+  check('header row', lines[0].startsWith('组,provider,模型'), lines[0])
+  check('row per model', lines.length === 3, `${lines.length} lines`)
+  check('comma+quote name escaped', lines[1].includes('"逗号,组""名"'), lines[1])
+  check('measured row carries OK', lines[1].includes(',OK,') || lines[2].includes(',OK,'), lines.slice(1).join(' | '))
+  check('untested row says 未测', lines.some((line) => line.includes('未测')), lines.slice(1).join(' | '))
+}
+
+console.log('\n[14] auto schedule settings round-trip')
+{
+  const save = await postJson('/api/dsh-model-speed/models', {
+    action: 'settings', auto: { enabled: true, intervalMinutes: 15 },
+  })
+  check('200', save.status === 200, save.status)
+  check('enabled stored', save.body?.settings?.auto?.enabled === true)
+  check('interval stored', save.body?.settings?.auto?.intervalMinutes === 15, save.body?.settings?.auto?.intervalMinutes)
+  check('nextRunAt computed', Number.isFinite(save.body?.auto?.nextRunAt) && save.body.auto.nextRunAt > 0)
+  const state = await getJson('/api/dsh-model-speed/state')
+  check('state exposes auto block', state.body?.auto?.enabled === true)
+  check('state running flag false', state.body?.auto?.running === false)
+  const off = await postJson('/api/dsh-model-speed/models', {
+    action: 'settings', auto: { enabled: false, intervalMinutes: 15 },
+  })
+  check('disable works', off.body?.settings?.auto?.enabled === false)
+  check('nextRunAt zero when off', off.body?.auto?.nextRunAt === 0, off.body?.auto?.nextRunAt)
+  const clamp = await postJson('/api/dsh-model-speed/models', {
+    action: 'settings', auto: { enabled: false, intervalMinutes: 999999 },
+  })
+  check('interval clamped to 1440', clamp.body?.settings?.auto?.intervalMinutes === 1440, clamp.body?.settings?.auto?.intervalMinutes)
+}
+
+console.log('\n[15] the scheduler actually fires a sweep when a run is due')
+{
+  const file = join(home, 'model-speed', 'groups.json')
+  await postJson('/api/dsh-model-speed/models', {
+    action: 'settings', auto: { enabled: true, intervalMinutes: 1 },
+  })
+  // Backdate lastRunAt so the next poll sees a due run. Writing the store
+  // directly is the only honest way to test "it has been an interval" without
+  // sleeping a real minute.
+  const doc = JSON.parse(readFileSync(file, 'utf8'))
+  doc.settings.auto.lastRunAt = 0
+  doc.results = {}
+  writeFileSync(file, JSON.stringify(doc, null, 2))
+  const callsBefore = calls.length
+  await new Promise((resolve) => setTimeout(resolve, 900))
+  const after = JSON.parse(readFileSync(file, 'utf8'))
+  check('lastRunAt stamped', Number.isFinite(after.settings.auto.lastRunAt) && after.settings.auto.lastRunAt > 0, after.settings.auto.lastRunAt)
+  check('measurements written', Object.keys(after.results).length > 0, JSON.stringify(Object.keys(after.results)))
+  check('provider was actually called', calls.length > callsBefore, `${callsBefore} -> ${calls.length}`)
+  const state = await getJson('/api/api-does-not-exist'.replace('/api/api-does-not-exist', '/api/dsh-model-speed/state'))
+  check('state reports lastResult', state.body?.auto?.lastResult !== null && state.body?.auto?.lastResult?.count > 0, JSON.stringify(state.body?.auto?.lastResult))
+  await postJson('/api/dsh-model-speed/models', {
+    action: 'settings', auto: { enabled: false, intervalMinutes: 1 },
+  })
+}
+
 server.close()
+for (const dispose of effects) dispose()
 rmSync(home, { recursive: true, force: true })
 console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURE(S)`}`)
 process.exit(failures === 0 ? 0 : 1)
