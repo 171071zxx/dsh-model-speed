@@ -1,0 +1,16 @@
+# dependencies
+node_modules/
+pnpm-lock.yaml
+package-lock.json
+
+# runtime state produced by the plugin (never commit a roster)
+groups.json
+groups.json.*
+*.corrupt-*
+
+# logs & editor noise
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

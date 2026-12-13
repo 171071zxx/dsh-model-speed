@@ -1,0 +1,6 @@
+# bundle patch for dsh-model-speed: inserts its plugin row into the profile
+# roster. Applied automatically because the profile lists this package under
+# `dsh.profile.bundles`.
+- insert:
+    - id: model-speed
+      name: 'dsh-model-speed'

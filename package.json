@@ -1,0 +1,61 @@
+{
+  "name": "dsh-model-speed",
+  "version": "1.0.0",
+  "description": "本机模型测速 — 在 DSH 设置页按组管理本机模型，单个模型独立测速或整组一次跑完，并支持一键把某个 provider 的全部模型加成一组。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "安装说明.txt"
+  ],
+  "scripts": {
+    "test": "node test/host-harness.mjs",
+    "check": "node --check lib/index.js && node --check lib/client.js"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "benchmark",
+    "latency",
+    "ttft",
+    "tokens-per-second",
+    "llm"
+  ],
+  "license": "MIT",
+  "author": "171071zxx",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/171071zxx/dsh-model-speed.git"
+  },
+  "homepage": "https://github.com/171071zxx/dsh-model-speed#readme",
+  "bugs": {
+    "url": "https://github.com/171071zxx/dsh-model-speed/issues"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

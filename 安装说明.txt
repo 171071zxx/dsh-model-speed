@@ -1,0 +1,133 @@
+dsh-model-speed — 本机模型测速插件
+=====================================
+
+一句话：在 DSH 设置页里按组管理本机模型，每个模型行尾有独立测速按钮，
+顶部有一键把某个 provider 的全部模型加成一组。测的是 TTFT（首字延迟）、
+解码速率 tok/s、总耗时、输出 token 数。
+
+
+一、这个文件夹里是什么
+----------------------
+
+  package.json       插件清单（声明 dsh.bundle.patch 与 dsh.client）
+  cordis.patch.yml   往 profile 里插一行条目的 patch
+  lib/index.js       host 半侧：测速、组存储、HTTP 路由
+  lib/client.js      浏览器半侧：设置页里的「模型测速」面板（无需构建）
+  icon.svg           图标
+  README.md          完整说明（路由表、数据格式、设计取舍）
+  test/host-harness.mjs  离线自测（假 ctx + 假 llm + 真 HTTP，12 组断言）
+
+运行只依赖 lib/ 两个文件，其余是说明与自测。
+
+
+二、安装（新机器 / 重装）
+------------------------
+
+1) 把整个文件夹放到 DSH 的 profile 依赖目录：
+
+     cp -r dsh-model-speed  ~/.dsh/profiles/web/node_modules/dsh-model-speed
+
+2) 编辑 ~/.dsh/profiles/web/package.json，两处各加一行：
+
+   "dependencies": {
+     ...
+     "dsh-model-speed": "file:../../plugins-src/dsh-model-speed"   <- 加这行
+   }
+
+   "dsh": { "profile": { "bundles": [
+     ...
+     "dsh-model-speed"                                             <- 加这行
+   ] } }
+
+   注意：dependencies 里的 file: 路径要指向你实际存放源码的位置。
+   若只想临时试装，可以只加 bundles 那一行（node_modules 里已有副本即可）。
+
+3) 重启 DSH（关掉再打开，或壳里重启引擎）。
+
+   为什么必须重启：改配置能热重载「条目」，但换不掉进程里已经加载的
+   JS 模块。改 lib/*.js 之后一律要重启。
+
+4) 打开页面 -> 设置 -> 模型测速。
+
+
+三、怎么用
+----------
+
+  · 一键添加模型组
+      点顶部「一键添加模型组」-> 列出本机全部 provider（名称/id/模型数），
+      点某个 provider 的「添加为组」，它的整个目录就进来成为一组。
+      面板顶「全部添加」= 每个有模型的 provider 各加一组，已存在的跳过。
+
+  · 手动添加组
+      目录里没有的模型（自建路由、临时 id）：填 provider + 组名建空组，
+      再在组里「添加模型」填模型 id。
+
+  · 单个测速
+      模型行尾「测速」按钮，只测这一个模型。
+
+  · 整组测速
+      组头「整组测速」，并发 2 跑完该组，逐条出结果。
+
+  · 测速参数
+      「测速参数」卡里改提示词与输出上限（默认「用一句话介绍你自己。」/ 64）。
+
+  · 清空结果 / 刷新
+      清空结果只删测速记录，不动组与模型；刷新强制重取 provider 目录
+      （目录有 60 秒缓存，单个 provider 8 秒超时）。
+
+
+四、数据存在哪
+--------------
+
+  ~/.dsh/model-speed/groups.json   （权限 0600）
+
+  · 组、组内模型、测速结果、测速参数都在这个文件里。
+  · 写入是 tmp + rename 原子替换。
+  · 文件坏了会改名成 groups.json.corrupt-<时间戳> 留档，然后用空文档继续，
+    不会覆盖掉你的原件。
+  · 想重置：直接删这个文件。
+
+
+五、卸载
+--------
+
+  1) 从 ~/.dsh/profiles/web/package.json 里删掉那两行
+     （dependencies 的 dsh-model-speed、bundles 的 dsh-model-speed）
+  2) rm -rf ~/.dsh/profiles/web/node_modules/dsh-model-speed
+  3) 重启 DSH
+
+
+六、自测
+--------
+
+  node test/host-harness.mjs
+
+  离线跑，不碰真实 profile、不花任何 provider 额度（假 llm）。
+  覆盖：空库、clear-results、参数往返、加组、重复模型 409、未知组 404、
+  单测 NDJSON、provider 抛错转 ok:false、整组测速与落盘、空组 400、
+  改名/折叠/删除、方法 405、坏 JSON 400、跨站 403、坏文件隔离。
+  输出 ALL PASS 表示通过。
+
+
+七、HTTP 面（同源限定）
+----------------------
+
+  GET  /api/dsh-model-speed/state                组 + 结果 + 参数 + 目录
+  GET  /api/dsh-model-speed/providers?refresh=1  只取目录，可绕缓存
+  POST /api/dsh-model-speed/groups               add / rename / collapse / remove / reorder
+  POST /api/dsh-model-speed/models               add / remove / settings / clear-results
+  POST /api/dsh-model-speed/speed                单模型测速，NDJSON 流
+  POST /api/dsh-model-speed/speed-group          整组测速，NDJSON 流
+
+  NDJSON 帧：start -> result xN -> done
+
+  非回环来源、Host/Origin 不一致、sec-fetch-site: cross-site 一律 403。
+
+
+八、文件校验值
+--------------
+
+  lib/index.js     7c960353739602e81f05a7bb65218f52e2176b37c362e72c848954f614643bb1
+  lib/client.js    196a854f3da6cd0e5ee8d096198dc6185d81abc155b9966325d15f4caf5bef87
+  package.json     55bbcd256d43e4492397ddfb9f1e739ff65b46f0bb0dd464268ef89b08db244c
+  cordis.patch.yml c549c7769d462ecc84eef90598b3d6fd1edfa281bc9453074bb40ab2c8f1846c
